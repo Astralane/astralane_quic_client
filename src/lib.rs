@@ -314,6 +314,29 @@ impl AstralaneQuicClient {
             }
         }
 
+        let mut send_stream = match conn.open_uni().await {
+                Ok(stream) => stream,
+                Err(e) => {
+                    warn!(
+                        "[CLIENT] open_uni failed ({}), reconnecting to {}...",
+                        e, self.server_addr
+                    );
+                    let mut guard = self.connection.lock().await;
+                    let new_conn = self
+                        .endpoint
+                        .connect(self.server_addr, "astralane")?
+                        .await
+                        .context("Failed to reconnect to Astralane QUIC server")?;
+                    *guard = new_conn.clone();
+                    self.reconnect_attempts.store(0, Ordering::Relaxed);
+                    new_conn
+                        .open_uni()
+                        .await
+                        .context("Failed to open unidirectional stream after reconnect")?
+                }
+        };
+
+        
         send_stream
             .finish()
             .map_err(|error| ClientError::Finish(error.to_string()))?;
